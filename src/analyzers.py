@@ -1,34 +1,41 @@
 import json
+import logging
 from groq import Groq
 from src.config import GROQ_API_KEY, MODEL
-import logging
 
-logging.basicConfig(level=logging.INFO,format='%(asctime)s | %(levelname)s | %(message)s',datefmt='%Y-%m-%d %H:%M:%S')
 logger = logging.getLogger(__name__)
 
 client = Groq(api_key=GROQ_API_KEY)
+logger.info("Groq client initialized")
+
 
 def ask(prompt, system_prompt=None, temperature=0.3, as_json=False):
-    messages = []
+    try:
+        logger.info(f"ask() sending prompt ({len(prompt)} chars), as_json={as_json}")
 
-    if system_prompt:
-        messages.append({"role": "system", "content": system_prompt})
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
 
-    messages.append({"role": "user", "content": prompt})
+        response = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            temperature=temperature,
+            response_format={"type": "json_object"} if as_json else None,
+        )
 
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=messages,
-        temperature=temperature,
-        response_format={"type": "json_object"} if as_json else None
-    )
+        raw = response.choices[0].message.content
+        logger.info(f"ask() received response ({len(raw)} chars)")
 
-    raw_response = response.choices[0].message.content
+        if as_json:
+            return json.loads(raw)
+        return raw
 
-    if as_json:
-        return json.loads(raw_response)
-    else:
-        return raw_response
+    except Exception:
+        logger.exception("ask() failed")
+        raise
+
 
 JD_SYSTEM_PROMPT = """
 You are an expert recruiter and job market analyst.
@@ -36,7 +43,9 @@ Analyze the job description and extract key information.
 Return ONLY valid JSON, nothing else.
 """
 
+
 def analyze_job_description(jd_text: str) -> dict:
+    logger.info(f"Analyzing job description ({len(jd_text)} chars)")
     prompt = f"""
 Analyze this job description and return JSON with exactly these fields:
 
@@ -58,8 +67,10 @@ Analyze this job description and return JSON with exactly these fields:
 Job Description:
 {jd_text}
 """
-    return ask(prompt, system_prompt=JD_SYSTEM_PROMPT,
-               temperature=0.1, as_json=True)
+    result = ask(prompt, system_prompt=JD_SYSTEM_PROMPT, temperature=0.1, as_json=True)
+    logger.info(f"JD analysed: role={result.get('role_title')}, company={result.get('company_name')}")
+    return result
+
 
 CV_SYSTEM_PROMPT = """
 You are an expert technical recruiter reviewing a candidate's CV.
@@ -67,9 +78,11 @@ Extract information accurately. Do not infer skills not explicitly mentioned.
 Return ONLY valid JSON, nothing else.
 """
 
+
 def analyze_cv(cv_text: str) -> dict:
+    logger.info(f"Analyzing CV ({len(cv_text)} chars)")
     prompt = f"""
-Analyze this CV and return JSON with at least the fields below. Do NOT leave out any extra revenant info. If you do see any extra relevant info not covered in the fields, create a new field with the appropriate name to classify that info.
+Analyze this CV and return JSON with at least the fields below. Do NOT leave out any extra relevant info. If you see any extra relevant info not covered in the fields, create a new field with an appropriate name for it.
 
 {{
     "candidate_name": "full name",
@@ -94,5 +107,6 @@ Analyze this CV and return JSON with at least the fields below. Do NOT leave out
 CV Text:
 {cv_text}
 """
-    return ask(prompt, system_prompt=CV_SYSTEM_PROMPT,
-               temperature=0.1, as_json=True)
+    result = ask(prompt, system_prompt=CV_SYSTEM_PROMPT, temperature=0.1, as_json=True)
+    logger.info(f"CV analysed: candidate={result.get('candidate_name')}")
+    return result

@@ -1,18 +1,30 @@
-from pydantic import BaseModel
+from typing import Optional
+from pydantic import BaseModel, Field
 
 class AnalyzeRequest(BaseModel):
-    job_description: str
-    cv_text: str
+    job_description: str = Field(
+        ...,
+        min_length=50,
+        max_length=15000,
+        description="The full text of the job description",
+    )
+    cv_text: str = Field(
+        ...,
+        min_length=50,
+        max_length=15000,
+        description="The full text of the candidate's CV",
+    )
 
 class GapResult(BaseModel):
-    match_score: int
+    match_score: int = Field(..., ge=0, le=100)
     matched_skills: list[str]
     missing_skills: list[str]
+    experience_gap: float = 0
     verdict: str
-    should_apply: bool
-    one_line_summary: str
-    quick_wins: list[str]
-    honest_advice: str
+    should_apply: Optional[bool] = None
+    one_line_summary: str = ""
+    quick_wins: list[str] = []
+    honest_advice: str = ""
 
 class AnalyzeResponse(BaseModel):
     job: dict
